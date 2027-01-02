@@ -163,7 +163,7 @@ jobs:
 
           if [ -f desktop/package.blood ] && [ "${{ matrix.host }}" = "linux-x86_64" ]; then
             blood build clot_desktop.main -o target/clot-desktop
-            test "$(./target/clot-desktop --version)" = "0.4.0"
+            test "$(./target/clot-desktop --version)" = "0.5.0"
             ./target/clot-desktop --help >/dev/null
             set +e
             DISPLAY="" WAYLAND_DISPLAY="" timeout 10s ./target/clot-desktop --config "$work/cfg/clot.json" --index "$work/state/index.json"

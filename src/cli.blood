@@ -5,7 +5,7 @@ namespace clot.cli
 @derive(cli.Command, Eq, Show)
 @cli.Command(
     name: "clot",
-    version: "0.3.2",
+    version: "0.5.0",
     about: "Universal local AI model manager",
     after_help: "Mutating commands (share, move) default to --dry-run and require --apply or --yes. Use --json for machine-readable output.",
 )

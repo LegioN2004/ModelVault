@@ -1,7 +1,7 @@
 # Clot Repository Instructions (`AGENTS.md`)
 
 **Repository:** `/workspace/clot`  
-**Active Branch:** `feature/v0.5.0` (`v0.5.0` Slice 4 — `ADR-013` `clot download`, `clot bench-model`, `QA-024` docs; `v0.4.0` published @ `5da310d`)  
+**Active Branch:** `agent/dev` (`v0.5.0` — unified `clot` CLI `0.5.0` + `clot-desktop` GUI `0.5.0` on Blood `0.0.30`; PR #6 merged @ `fd488a2`, `release.yml` active; `v0.4.0` @ `5da310d`)  
 **Pinned Toolchain:** `blood 0.0.30` (`store vintage #0a10e4f8`) — pinned in `workspace.blood` (root + `desktop/`) and `phase0/package.blood`.
 
 This document defines mandatory toolchain, safety, architecture, and workflow rules for contributors and coding agents working in Clot.

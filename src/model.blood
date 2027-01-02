@@ -1,7 +1,7 @@
 namespace clot.model
 
 /// Single source of truth for the Clot CLI and diagnostics version string.
-pub const CLOT_VERSION: str = "0.3.2"
+pub const CLOT_VERSION: str = "0.5.0"
 
 /// Supported local AI model runtime / cache ecosystems.
 @derive(Copy, Eq, Ord, Hash, Show, std.Json)

@@ -1,6 +1,6 @@
 Package {
     name: "clot"
-    version: "0.3.2"
+    version: "0.5.0"
     entry: "clot.main"
     // `.Process` is retained solely because Blood 0.0.30's `std.sys.Signals.Live`
     // (used by `scan --watch` / `verify --watch`) carries `needs { std.sys.Process }`

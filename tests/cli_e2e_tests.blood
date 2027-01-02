@@ -197,7 +197,7 @@ test "M3 CLI usage errors, --version, --help, and global flags before/after subc
     provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Clock.Fixed, std.tasks.Tasks.Deterministic } {
         let (c_ver, out_ver, _) = run_cli_captured(["--version"], sp)?
         assert c_ver == 0
-        assert out_ver.contains("0.3.2")
+        assert out_ver.contains("0.5.0")
 
         let (c_help, out_help, _) = run_cli_captured(["--help"], sp)?
         assert c_help == 0

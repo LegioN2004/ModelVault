@@ -1,6 +1,6 @@
 Package {
     name: "clot_desktop"
-    version: "0.4.0"
+    version: "0.5.0"
     entry: "clot_desktop.main"
     // `.Process` is required solely because workspace dep `clot` declares it for
     // `std.sys.Signals.Live` (Blood 0.0.30 has no `.Signals` Cap variant).

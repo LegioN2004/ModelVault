@@ -134,7 +134,7 @@ pub enum JobStatus {
     Cancelled
 }
 
-pub const DESKTOP_VERSION: str = "0.4.0"
+pub const DESKTOP_VERSION: str = "0.5.0"
 pub const MODEL_ROW_HEIGHT_PT: f32 = 88.0
 pub const MODEL_LIST_VIEW_HEIGHT_PT: f32 = 480.0
 pub const MODEL_PATH_MAX_BYTES: u64 = 56

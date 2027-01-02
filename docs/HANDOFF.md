@@ -1,12 +1,12 @@
 # Clot External QA & Security Handoff (`docs/HANDOFF.md`)
 
 **Prepared For:** External QA & Security Review Team  
-**Active Branch / Milestone:** **`feature/v0.5.0`** — **`v0.5.0` Slice 4 (`ADR-013`)** (`clot download`, `clot bench-model`, `QA-024` CoW status, QA §43 nits; **latest published release: `v0.4.0` @ `5da310d`**)  
-**Pinned Toolchain (`feature/v0.5.0`):** **`blood 0.0.30`** (`#b47e811c`, `store vintage #0a10e4f8`), root `ffi.symbols: ["clot_disk_space"]`, zero external `pkg/*` deps.  
-**Latest Released CLI Tag:** **Clot `v0.3.2`** (`f33d291`, shipped standalone and inside `v0.4.0`)  
+**Active Branch / Milestone:** **`agent/dev` — `v0.5.0` Release** (unified `clot` CLI **`0.5.0`** + `clot-desktop` GUI **`0.5.0`**; PR #6 merged @ `fd488a2`, CI [`53269306787`](https://github.com/LegioN2004/Clot/actions/runs/53269306787) **`4/4` green**, QA `origin/agent/qa @ b7aee52` §41–§45 **`PASS`**, `QA-069`–`QA-094` all **`CLOSED`**)  
+**Pinned Toolchain (`agent/dev`):** **`blood 0.0.30`** (`store vintage #0a10e4f8`), root `ffi.symbols: ["clot_disk_space"]`, zero external `pkg/*` deps, `12/12` `package.lock` entries pinned uniformly to `v0.0.30` (`c28f09053cb2`, **zero `.Git` overrides**).  
+**Previous Published Release:** **Clot `v0.4.0`** (`5da310d`, `clot-desktop` `0.4.0` + `clot` CLI `0.3.2`, 11 prebuilt binaries attached via `release.yml` run `53317461897`)  
 **Date:** 2027-01-02
 
-> **Note (`feature/v0.5.0` Slice 4):** Adds `src/download.blood` (`clot download`: `file://` staging/resume/verify/commit + honest `http://`/`https://` refusal per `ADR-013`), `src/bench_model.blood` (`clot bench-model`: opt-in strict-argv `llama-cli`/`ollama` adapter), `tests/v050_tests.blood` (`8` Windows-safe tests, zero `Fs.symlink`), `QA-024` CoW documentation (`std.sys.Stat` still lacks `st_blocks`), and QA §43 nits (`README.md:19` citation + backtick-free `format_move_error_gui`). Historical `v0.4.0` handoff record is preserved below.
+> **Note (`v0.5.0` Hardware Verification on `fd488a2` / Blood `0.0.30`):** Native macOS `arm64` Sequoia `15.8.3` M4 (`100/100` in `15.03s` w/ real `HOME` intact, APFS `clot_disk_space` `15.90 ms` `0 B` total delta, live GUI `PASS`), native Windows `x86_64` NTFS Clang `23.1.7` (`11/11` `clot_desktop`, `74/100` root w/ `26` symlink allowlist, `GetDiskFreeSpaceExW` `25.1–32.6 ms` / `46.2 ms` UNC, all 15 live Win32 screenshots `PASS`), Linux `arm64` OrbStack (`100/100`, `df -Pk` exact), and Linux `x86_64` Kiri (`100/100`, `df -Pk` exact) all passed with zero blocking defects. Historical `v0.4.0` handoff record is preserved below.
 
 ---
 
