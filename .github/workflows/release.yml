@@ -166,10 +166,10 @@ jobs:
 
           if [ -f desktop/package.blood ]; then
             BLOOD_CC="$WGPU_PREFIX/bin/wgpu-clang" blood build clot_desktop.main -o "dist/desktop-bundle/clot-desktop"
+            cp "$WGPU_PREFIX/lib/libwgpu_native.so" dist/desktop-bundle/
             "dist/desktop-bundle/clot-desktop" --version
             readelf -d "dist/desktop-bundle/clot-desktop" | grep -E 'RPATH|RUNPATH' || { echo "Missing RPATH/RUNPATH" >&2; exit 1; }
             ldd "dist/desktop-bundle/clot-desktop" | grep -q "libwgpu_native.so" || { echo "clot-desktop did not link libwgpu_native.so" >&2; exit 1; }
-            cp "$WGPU_PREFIX/lib/libwgpu_native.so" dist/desktop-bundle/
             if [ -f packaging/linux/clot-desktop.desktop ]; then
               cp packaging/linux/clot-desktop.desktop dist/desktop-bundle/
             fi
