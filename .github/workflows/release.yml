@@ -1,0 +1,414 @@
+name: Release Binaries (Free Public-Repo Matrix)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Git ref/tag/SHA to build from (empty = current workflow ref)"
+        required: false
+        type: string
+        default: ""
+      target_tag:
+        description: "Existing or draft GitHub Release tag to upload assets to (empty = current ref name)"
+        required: false
+        type: string
+        default: ""
+      blood_version:
+        description: "Blood compiler version required by source_ref"
+        required: false
+        type: choice
+        default: "0.0.30"
+        options:
+          - "0.0.30"
+          - "0.0.25"
+
+permissions:
+  contents: read
+
+env:
+  WGPU_VERSION: "v29.0.1.1"
+  WGPU_SHA_LINUX_X86_64: "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a"
+  WGPU_SHA_LINUX_ARM64: "015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a"
+  BLOOD_030_LINUX_X86_64: "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab"
+  BLOOD_030_LINUX_ARM64: "db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387"
+  BLOOD_030_MACOS_ARM64: "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed"
+  BLOOD_030_WINDOWS_X86_64: "cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec"
+  BLOOD_025_LINUX_X86_64: "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"
+  BLOOD_025_LINUX_ARM64: "68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249"
+  BLOOD_025_MACOS_ARM64: "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566"
+  BLOOD_025_WINDOWS_X86_64: "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914"
+
+jobs:
+  resolve:
+    name: Resolve Release Inputs
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    outputs:
+      source_ref: ${{ steps.meta.outputs.source_ref }}
+      target_tag: ${{ steps.meta.outputs.target_tag }}
+      blood_version: ${{ steps.meta.outputs.blood_version }}
+    steps:
+      - id: meta
+        run: |
+          set -eu
+          src="${{ inputs.source_ref }}"
+          tag="${{ inputs.target_tag }}"
+          bver="${{ inputs.blood_version }}"
+          if [ -z "$src" ]; then src="${{ github.sha }}"; fi
+          if [ -z "$tag" ]; then tag="${{ github.ref_name }}"; fi
+          if [ -z "$bver" ]; then bver="0.0.30"; fi
+          echo "source_ref=$src" >> "$GITHUB_OUTPUT"
+          echo "target_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "blood_version=$bver" >> "$GITHUB_OUTPUT"
+          echo "Resolved: source_ref=$src target_tag=$tag blood_version=$bver"
+
+  build-linux:
+    name: Build Linux (${{ matrix.arch }})
+    needs: resolve
+    if: github.event.repository.private == false
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            host: linux-x86_64
+            wgpu_zip: wgpu-linux-x86_64-release.zip
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            host: linux-arm64
+            wgpu_zip: wgpu-linux-aarch64-release.zip
+    steps:
+      - name: Check out source ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.source_ref }}
+
+      - name: Install Clang and Linux GUI dev deps
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            clang unzip \
+            libwayland-dev libxcb1-dev libxcb-randr0-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev
+          ver_line="$(clang --version | head -n 1)"
+          echo "$ver_line"
+          if [ "${{ matrix.arch }}" = "arm64" ] && [ "${{ needs.resolve.outputs.blood_version }}" = "0.0.30" ]; then
+            major="$(printf '%s\n' "$ver_line" | sed -nE 's/.*clang version ([0-9]+)\..*/\1/p')"
+            if [ -z "$major" ] || [ "$major" -lt 18 ]; then
+              echo "Blood v0.0.30 requires Clang >= 18 on linux-arm64 (found: $ver_line)" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Install verified Blood
+        env:
+          BLOOD_VERSION: ${{ needs.resolve.outputs.blood_version }}
+          BLOOD_HOST: ${{ matrix.host }}
+        run: |
+          set -eu
+          case "${BLOOD_VERSION}:${BLOOD_HOST}" in
+            0.0.30:linux-x86_64) expected="$BLOOD_030_LINUX_X86_64" ;;
+            0.0.30:linux-arm64)  expected="$BLOOD_030_LINUX_ARM64" ;;
+            0.0.25:linux-x86_64) expected="$BLOOD_025_LINUX_X86_64" ;;
+            0.0.25:linux-arm64)  expected="$BLOOD_025_LINUX_ARM64" ;;
+            *) echo "unsupported combination: ${BLOOD_VERSION}:${BLOOD_HOST}" >&2; exit 1 ;;
+          esac
+          archive="blood-${BLOOD_VERSION}-${BLOOD_HOST}.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}"
+          install_dir="$RUNNER_TEMP/blood"
+          tmp="$(mktemp -d "$RUNNER_TEMP/blood-dl.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL "$base/$archive" -o "$tmp/$archive"
+          printf '%s  %s\n' "$expected" "$archive" > "$tmp/pinned.sha256"
+          (cd "$tmp" && sha256sum -c pinned.sha256)
+          mkdir -p "$install_dir"
+          tar -xzf "$tmp/$archive" -C "$install_dir"
+          echo "$install_dir" >> "$GITHUB_PATH"
+          "$install_dir/blood" --version
+
+      - name: Install verified rootless wgpu-native
+        run: |
+          set -eu
+          zip_name="${{ matrix.wgpu_zip }}"
+          case "$zip_name" in
+            wgpu-linux-x86_64-release.zip) expected="$WGPU_SHA_LINUX_X86_64" ;;
+            wgpu-linux-aarch64-release.zip) expected="$WGPU_SHA_LINUX_ARM64" ;;
+            *) echo "unsupported wgpu zip: $zip_name" >&2; exit 1 ;;
+          esac
+          prefix="$RUNNER_TEMP/wgpu-native"
+          tmp="$(mktemp -d "$RUNNER_TEMP/wgpu-dl.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL "https://github.com/gfx-rs/wgpu-native/releases/download/${WGPU_VERSION}/${zip_name}" -o "$tmp/$zip_name"
+          printf '%s  %s\n' "$expected" "$zip_name" > "$tmp/wgpu.sha256"
+          (cd "$tmp" && sha256sum -c wgpu.sha256)
+          mkdir -p "$prefix/bin"
+          unzip -q "$tmp/$zip_name" -d "$prefix"
+          cat > "$prefix/bin/wgpu-clang" <<EOF
+          #!/bin/sh
+          prefix="$prefix"
+          exec clang -DUI_LINUX_HAS_WGPU=1 -I"\$prefix/include" -L"\$prefix/lib" -Wl,-rpath,'\$ORIGIN' "\$@"
+          EOF
+          chmod +x "$prefix/bin/wgpu-clang"
+          echo "WGPU_PREFIX=$prefix" >> "$GITHUB_ENV"
+
+      - name: Build CLI and desktop binaries
+        run: |
+          set -eu
+          if [ -f package.lock ]; then
+            blood pkg fetch
+          fi
+          blood load .
+          mkdir -p dist/desktop-bundle
+          blood build clot.main --release --opt 3 -o "dist/clot-linux-${{ matrix.arch }}"
+          "dist/clot-linux-${{ matrix.arch }}" --version
+          ldd "dist/clot-linux-${{ matrix.arch }}"
+
+          if [ -f desktop/package.blood ]; then
+            BLOOD_CC="$WGPU_PREFIX/bin/wgpu-clang" blood build clot_desktop.main -o "dist/desktop-bundle/clot-desktop"
+            "dist/desktop-bundle/clot-desktop" --version
+            readelf -d "dist/desktop-bundle/clot-desktop" | grep -E 'RPATH|RUNPATH' || { echo "Missing RPATH/RUNPATH" >&2; exit 1; }
+            ldd "dist/desktop-bundle/clot-desktop" | grep -q "libwgpu_native.so" || { echo "clot-desktop did not link libwgpu_native.so" >&2; exit 1; }
+            cp "$WGPU_PREFIX/lib/libwgpu_native.so" dist/desktop-bundle/
+            if [ -f packaging/linux/clot-desktop.desktop ]; then
+              cp packaging/linux/clot-desktop.desktop dist/desktop-bundle/
+            fi
+            if [ -f packaging/linux/clot.svg ]; then
+              cp packaging/linux/clot.svg dist/desktop-bundle/
+            fi
+            cat > dist/desktop-bundle/README.txt <<'TXT'
+          Clot Desktop (Linux)
+          ====================
+          Keep `clot-desktop` and `libwgpu_native.so` in the same directory and run `./clot-desktop`.
+          (Optional) Install desktop entry & icon:
+            install -Dm644 clot-desktop.desktop ~/.local/share/applications/clot-desktop.desktop
+            install -Dm644 clot.svg ~/.local/share/icons/hicolor/scalable/apps/clot.svg
+          Requires standard Linux desktop libs (Wayland or X11, xkbcommon, Vulkan driver, FreeType/HarfBuzz/Fontconfig).
+          TXT
+            tar -C dist -czf "dist/clot-desktop-linux-${{ matrix.arch }}.tar.gz" desktop-bundle
+            rm -rf dist/desktop-bundle
+          fi
+          ls -lh dist/
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS (arm64 + x86_64 cross)
+    needs: resolve
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Check out source ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.source_ref }}
+
+      - name: Verify Clang and install Blood
+        env:
+          BLOOD_VERSION: ${{ needs.resolve.outputs.blood_version }}
+        run: |
+          set -eu
+          ver_line="$(clang --version | head -n 1)"
+          echo "$ver_line"
+          case "$BLOOD_VERSION" in
+            0.0.30) expected="$BLOOD_030_MACOS_ARM64" ;;
+            0.0.25) expected="$BLOOD_025_MACOS_ARM64" ;;
+            *) echo "unsupported blood version: $BLOOD_VERSION" >&2; exit 1 ;;
+          esac
+          archive="blood-${BLOOD_VERSION}-macos-arm64.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}"
+          install_dir="$RUNNER_TEMP/blood"
+          tmp="$(mktemp -d "$RUNNER_TEMP/blood-dl.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL "$base/$archive" -o "$tmp/$archive"
+          printf '%s  %s\n' "$expected" "$archive" > "$tmp/pinned.sha256"
+          (cd "$tmp" && shasum -a 256 -c pinned.sha256)
+          mkdir -p "$install_dir"
+          tar -xzf "$tmp/$archive" -C "$install_dir"
+          echo "$install_dir" >> "$GITHUB_PATH"
+          "$install_dir/blood" --version
+
+      - name: Build macOS arm64 and x86_64 binaries
+        run: |
+          set -eu
+          if [ -f package.lock ]; then
+            blood pkg fetch
+          fi
+          blood load .
+          mkdir -p dist
+
+          blood build clot.main --release --opt 3 -o dist/clot-macos-arm64
+          dist/clot-macos-arm64 --version
+          otool -L dist/clot-macos-arm64
+
+          blood build clot.main --release --opt 3 --target x86_64-apple-darwin -o dist/clot-macos-x86_64
+          file dist/clot-macos-x86_64
+
+          if [ -f desktop/package.blood ]; then
+            blood build clot_desktop.main -o dist/clot-desktop-macos-arm64
+            dist/clot-desktop-macos-arm64 --version
+            file dist/clot-desktop-macos-arm64
+
+            blood build clot_desktop.main --target x86_64-apple-darwin -o dist/clot-desktop-macos-x86_64
+            file dist/clot-desktop-macos-x86_64
+          fi
+          ls -lh dist/
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/*
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x86_64)
+    needs: resolve
+    if: github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.source_ref }}
+
+      - name: Ensure Clang and lld-link are available
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $llvmBin = "C:\Program Files\LLVM\bin"
+          if (-not (Get-Command clang.exe -ErrorAction SilentlyContinue) -and (Test-Path "$llvmBin\clang.exe")) {
+            $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $env:PATH = "$llvmBin;$env:PATH"
+          }
+          if (-not (Get-Command clang.exe -ErrorAction SilentlyContinue) -or -not (Get-Command lld-link.exe -ErrorAction SilentlyContinue)) {
+            choco install llvm -y --no-progress
+            if (Test-Path "$llvmBin\clang.exe") {
+              $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              $env:PATH = "$llvmBin;$env:PATH"
+            }
+          }
+          clang --version | Select-Object -First 1
+          lld-link --version | Select-Object -First 1
+
+      - name: Install verified Blood
+        shell: pwsh
+        env:
+          BLOOD_VERSION: ${{ needs.resolve.outputs.blood_version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:BLOOD_VERSION
+          $expected = switch ($ver) {
+            "0.0.30" { $env:BLOOD_030_WINDOWS_X86_64 }
+            "0.0.25" { $env:BLOOD_025_WINDOWS_X86_64 }
+            default  { throw "Unsupported blood version: $ver" }
+          }
+          $archive = "blood-$ver-windows-x86_64.zip"
+          $base = "https://github.com/anomalyco/blood/releases/download/v$ver"
+          $tmp = Join-Path $env:RUNNER_TEMP "blood-dl"
+          $installRoot = Join-Path $env:RUNNER_TEMP "blood"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $zipPath = Join-Path $tmp $archive
+          $sumsPath = Join-Path $tmp "SHA256SUMS.txt"
+          $installerPath = Join-Path $tmp "install.ps1"
+          Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile $zipPath
+          Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS.txt" -OutFile $sumsPath
+          Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/anomalyco/blood/v$ver/tools/install/install.ps1" -OutFile $installerPath
+          $actual = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "SHA-256 mismatch for ${archive}: expected $expected, got $actual"
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File $installerPath `
+            -ArchivePath $zipPath `
+            -ChecksumsPath $sumsPath `
+            -ExpectedSha256 $expected `
+            -InstallRoot $installRoot `
+            -NoPathUpdate `
+            -SkipDoctor
+          $binDir = Join-Path $installRoot "bin"
+          if (-not (Test-Path (Join-Path $binDir "blood.exe"))) {
+            throw "Expected blood.exe at $binDir\blood.exe"
+          }
+          $binDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $binDir "blood.exe") --version
+
+      - name: Build Windows CLI and desktop binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (Test-Path "package.lock") {
+            blood pkg fetch
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          blood load .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          blood build clot.main --release --opt 3 -o dist/clot-windows-x86_64.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\dist\clot-windows-x86_64.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (Test-Path "desktop/package.blood") {
+            blood build clot_desktop.main -o dist/clot-desktop-windows-x86_64.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & .\dist\clot-desktop-windows-x86_64.exe --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x86_64
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish Release Assets
+    needs: [resolve, build-linux, build-macos, build-windows]
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -eu
+          cd release-assets
+          chmod +x clot-linux-* clot-macos-* clot-desktop-macos-* 2>/dev/null || true
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ needs.resolve.outputs.target_tag }}
+        run: |
+          set -eu
+          if gh release view "$TARGET_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TARGET_TAG" release-assets/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TARGET_TAG" release-assets/* --repo "${{ github.repository }}" --draft --title "Clot $TARGET_TAG" --generate-notes
+          fi
